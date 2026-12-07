@@ -37,15 +37,14 @@ MAX-RESTART=64."
                    for i from 0
                    for nproc-1 = (if (< i rem) (1+ nproc) nproc)
                    do (with-standard-io-syntax
-                        (write `(set-floating-point-modes ',(get-floating-point-modes))
-                               :stream (uiop:process-info-input proc))
-                        (terpri (uiop:process-info-input proc))
-                        (write `(apply #'stochastic-search
-                                       ',term ',rule-set ',cost
-                                       :seed ',(+ seed (* i stride))
-                                       :stride ',(* n-workers stride)
-                                       :nproc ',nproc-1
-                                       ',(remove-from-plist args :workers :nproc :seed :stride))
+                        (write `(progn
+                                  (set-floating-point-modes ',(get-floating-point-modes))
+                                  (apply #'stochastic-search
+                                         ',term ',rule-set ',cost
+                                         :seed ',(+ seed (* i stride))
+                                         :stride ',(* n-workers stride)
+                                         :nproc ',nproc-1
+                                         ',(remove-from-plist args :workers :nproc :seed :stride)))
                                :stream (uiop:process-info-input proc))
                         (terpri (uiop:process-info-input proc))
                         (finish-output (uiop:process-info-input proc)))))
