@@ -168,19 +168,16 @@ MAX-RESTART=64."
            (single-float beta))
   (bind ((analyses-alist (analyses-alist cost proxy-cost analyses))
          (offset (+ +rose-node-args-offset+ (length analyses-alist)))
-         ((finalize-node sample-inf-temp sample-fin-temp get-cost)
+         ((compute-analyses compute-weights sample-inf-temp sample-fin-temp get-cost)
           (mapcar (curry #'getf (compiled-rule-set rule-set cost proxy-cost analyses-alist))
-                  '(finalize-node sample-inf-temp sample-fin-temp get-cost)))
+                  '(compute-analyses compute-weights sample-inf-temp sample-fin-temp get-cost)))
          (start-time (get-internal-real-time))
          (end-time (and max-time
                         (+ start-time
                            (* max-time internal-time-units-per-second))))
          (beta-constant (constant-for-fastexp2 (exp (/ beta 2))))
          (*last-fired-ruleset* nil)
-         (init-node (progn
-                      (unless (<= (* +inf-cost+ beta-constant) most-positive-fixnum)
-                        (error "BETA ~A is too large." beta))
-                      (term-node init-term offset finalize-node beta-constant)))
+         (init-node (term-node init-term compute-analyses offset))
          (init-cost (funcall get-cost init-node))
          (best-term (node-term init-node offset))
          (best-cost init-cost)
@@ -188,7 +185,11 @@ MAX-RESTART=64."
          (n-restart 0)
          (cost-history '())
          (full-history '()))
-    (declare (function get-cost))
+    (declare (function get-cost compute-analyses compute-weights))
+
+    (unless (<= (* +inf-cost+ beta-constant) most-positive-fixnum)
+      (error "BETA ~A is too large." beta))
+    (maybe-compute-weights init-node compute-analyses compute-weights beta-constant)
 
     ;; Outer loop: restart with different seeds
     (block solve
@@ -229,12 +230,12 @@ MAX-RESTART=64."
                      (setq node
                            (search-rewrite-n-rewrites
                             node offset (random (rose-node-n-rewrites node))
-                            sample-inf-temp finalize-node beta-constant)))
+                            sample-inf-temp compute-analyses compute-weights beta-constant)))
                     (t
                      (setq node
                            (search-rewrite-weight
                             node offset (random (rose-node-weight node))
-                            sample-fin-temp finalize-node beta-constant))))
+                            sample-fin-temp compute-analyses compute-weights beta-constant))))
 
               (incf n-accepted)
               (let ((cost (funcall get-cost node)))
@@ -289,7 +290,7 @@ MAX-RESTART=64."
   (mapcar (lambda (a) (cons a (get-analysis a)))
           (remove-duplicates (list* proxy-cost cost analyses) :from-end t)))
 
-(defun expand-template (tmpl offset)
+(defun expand-template (tmpl)
   "Generate code that creates a rose node according to TMPL (RHS of rewrite rule)."
   (labels ((process (tmpl)
              (cond
@@ -304,141 +305,128 @@ MAX-RESTART=64."
                                           (if (seq-var-p arg) arg `(list ,(process arg))))
                                         (cdr tmpl)))))
                   `(if ,(if (find-if-not #'seq-var-p (cdr tmpl)) t `(or ,@(cdr tmpl)))
-                       (%finalize-node (make-rose-node :offset ,offset :fsym ,fsym :args ,args))
+                       (compute-analyses (make-rose-node :offset %offset% :fsym ,fsym :args ,args))
                        ,fsym)))
                ((var-p tmpl) tmpl)
                (t `',tmpl))))
    (process tmpl)))
 
-(defun compute-rule-set-lambda (rules cost proxy-cost analyses-alist user-decls)
-  (let ((type (getf (assoc-value analyses-alist proxy-cost) :type)))
-    (unless (subtypep type 'cost)
-      (warn 'simple-style-warning
-            :format-control "Cost analysis ~S has :TYPE ~S, which is not a subtype of COST."
-            :format-arguments (list proxy-cost type))))
+(defmacro with-stubs ((analyses-alist) &body body)
+  `(symbol-macrolet ((%offset% ,(+ +rose-node-args-offset+ (length analyses-alist))))
+     (macrolet ((get-analysis-data (name term &environment env)
+                  `(locally (declare #.*optimize-decl*)
+                     ,(expand-analysis-access name ',analyses-alist term env)))
+                (term (tmpl) (expand-template tmpl)))
+       ,@body)))
 
-  (bind ((offset (+ +rose-node-args-offset+ (length analyses-alist)))
-         (macrolets `((get-analysis-data (name term &environment env)
-                        (expand-analysis-access ,offset name ',analyses-alist term env))
-                      (term (tmpl)
-                            (expand-template tmpl ,offset))))
-         (rules (mapcar (lambda (rule)
-                          `(,(car rule) (locally (declare ,@user-decls) ,@(cdr rule))))
-                        rules)))
+(defun compute-rule-set-lambda (rules proxy-cost analyses-alist)
+  (check-cost-analysis proxy-cost analyses-alist)
 
-    ;; FIXME: skip trailing constant loop if constant-matcher can never match
-    `(finalize-node
-      (lambda (subject beta-constant)
-        (declare (optimize speed (safety 0)))
-        ;; LABELS so that nodes built while computing analyses can call
-        ;; `finalize-node' itself
-        (labels ((finalize-node (subject beta-constant)
-                   (declare (rose-node subject)
-                            (fixnum beta-constant)
-                            (ignorable beta-constant))
-                   (macrolet (,@macrolets
-                              (%finalize-node (node)
-                                `(finalize-node ,node beta-constant))
-                              (yield-rewrite (rhs)
-                                `(locally (declare (optimize speed (safety 0)))
-                                   (incf (rose-node-n-rewrites subject))
-                                   (incf (rose-node-weight subject)
-                                         (fastexp2
-                                          (- cost (get-analysis-data ,',proxy-cost (term ,rhs)))
-                                          beta-constant)))))
-
+  ;; FIXME: skip trailing constant loop if constant-matcher can never match
+  `(compute-weights
+    (lambda (subject compute-analyses beta-constant)
+      "Fill in rose node data of SUBJECT and any children."
+      (declare #.*optimize-decl*
+               (type rose-node subject)
+               (type compute-analyses-fn compute-analyses)
+               (type fixnum beta-constant)
+               (ignorable compute-analyses beta-constant))
+      (with-stubs (,analyses-alist)
+        (macrolet ((yield-rewrite (rhs)
+                     `(locally (declare #.*optimize-decl*)
+                        (incf (rose-node-n-rewrites subject))
+                        (incf (rose-node-weight subject)
+                              (fastexp2
+                               (- cost (get-analysis-data ,',proxy-cost (term ,rhs)))
+                               beta-constant))))
+                   (compute-analyses (node) `(funcall compute-analyses ,node)))
+          (labels ((compute-weights (subject)
+                     (declare (rose-node subject))
                      ;; rewrites inside the arguments
-                     (setf (rose-node-n-rewrites subject) 0)
-                     (do-variadic-slots (arg ,offset subject)
+                     (setf (rose-node-n-rewrites subject) 0
+                           (rose-node-weight subject) 0.0)
+                     (do-variadic-slots (arg %offset% subject)
                        (when (rose-node-p arg)
+                         (when (minusp (rose-node-n-rewrites arg))
+                           (compute-weights arg))
                          (incf (rose-node-n-rewrites subject) (rose-node-n-rewrites arg))
                          (incf (rose-node-weight subject) (rose-node-weight arg))))
 
-                     ;; compute analyses
-                     (setf ,@(loop for (_ . analysis) in analyses-alist
-                                   for i from 0
-                                   append
-                                   `((svref subject (+ +rose-node-args-offset+ ,i))
-                                     ,(expand-analysis offset analysis 'compound 'subject))))
-
-                     ;;compute weights
                      (let ((cost (get-analysis-data ,proxy-cost subject)))
                        (declare (type cost cost) (ignorable cost))
-                       (do-match* ,offset compound subject ,@rules))
+                       (do-match* compound subject ,@rules))
 
-                     (do-variadic-slots (arg ,offset subject)
+                     (do-variadic-slots (arg %offset% subject)
                        (unless (rose-node-p arg)
                          (let ((cost (get-analysis-data ,proxy-cost arg)))
                            (declare (type cost cost) (ignorable cost))
-                           (do-match* ,offset constant arg ,@rules))))
-                     subject)))
-          (finalize-node subject beta-constant)))
+                           (do-match* constant arg ,@rules))))
+                     subject))
+            (compute-weights subject)))))
 
-      sample-inf-temp
-      (lambda (subject n-rewrites finalize-node beta-constant)
-        (declare (optimize speed (safety 0))
-                 (rose-node subject)
-                 (fixnum n-rewrites beta-constant)
-                 (finalize-node-fn finalize-node)
-                 (ignorable n-rewrites finalize-node beta-constant))
-        (macrolet (,@macrolets
-                   (%finalize-node (node)
-                     `(funcall finalize-node ,node beta-constant))
-                   (yield-rewrite (rhs)
-                     `(locally (declare (optimize speed (safety 0)))
+    sample-inf-temp
+    (lambda (subject n-rewrites compute-analyses compute-weights beta-constant)
+      (declare #.*optimize-decl*
+               (type rose-node subject)
+               (type fixnum n-rewrites beta-constant)
+               (type compute-analyses-fn compute-analyses)
+               (type compute-weights-fn compute-weights)
+               (ignorable n-rewrites compute-analyses compute-weights beta-constant))
+      (with-stubs (,analyses-alist)
+        (macrolet ((yield-rewrite (rhs)
+                     `(locally (declare #.*optimize-decl*)
                         (decf n-rewrites)
                         (when (minusp n-rewrites)
                           (setq *last-fired-ruleset* %current-ruleset%)
-                          (return-from sample (context (term ,rhs)))))))
+                          (return-from sample (context (term ,rhs))))))
+                   (compute-analyses (node) `(funcall compute-analyses ,node)))
           (block sample
-            (macrolet ((context (rhs) rhs))
-              (do-match* ,offset compound subject ,@rules))
-            (do-variadic-slots ((arg i) ,offset subject)
+            (macrolet ((context (rhs)
+                         `(maybe-compute-weights ,rhs compute-analyses compute-weights beta-constant)))
+              (do-match* compound subject ,@rules))
+            (do-variadic-slots ((arg i) %offset% subject)
               (unless (rose-node-p arg)
                 (macrolet ((context (rhs)
-                             `(%finalize-node (node-replace-arg subject i ,rhs ,',offset))))
-                  (do-match* ,offset constant arg ,@rules))))
-            subject)))
+                             `(node-replace-arg subject i ,rhs compute-analyses
+                                                compute-weights beta-constant %offset%)))
+                  (do-match* constant arg ,@rules))))
+            subject))))
 
-      sample-fin-temp
-      (lambda (subject weight finalize-node beta-constant)
-        (declare (optimize speed (safety 0))
-                 (rose-node subject)
-                 (single-float weight)
-                 (fixnum beta-constant)
-                 (finalize-node-fn finalize-node)
-                 (ignorable weight finalize-node beta-constant))
-        (macrolet (,@macrolets
-                   (%finalize-node (node)
-                     `(funcall finalize-node ,node beta-constant))
-                   (yield-rewrite (rhs)
-                     `(locally (declare (optimize speed (safety 0)))
+    sample-fin-temp
+    (lambda (subject weight compute-analyses compute-weights beta-constant)
+      (declare #.*optimize-decl*
+               (type rose-node subject)
+               (type single-float weight)
+               (type fixnum beta-constant)
+               (type compute-analyses-fn compute-analyses)
+               (type compute-weights-fn compute-weights)
+               (ignorable weight compute-analyses compute-weights beta-constant))
+      (with-stubs (,analyses-alist)
+        (macrolet ((yield-rewrite (rhs)
+                     `(locally (declare #.*optimize-decl*)
                         (decf weight
                               (fastexp2
                                (- cost (get-analysis-data ,',proxy-cost (term ,rhs)))
                                beta-constant))
                         (when (minusp weight)
                           (setq *last-fired-ruleset* %current-ruleset%)
-                          (return-from sample (context (term ,rhs)))))))
+                          (return-from sample (context (term ,rhs))))))
+                   (compute-analyses (node) `(funcall compute-analyses ,node)))
           (block sample
             (let ((cost (get-analysis-data ,proxy-cost subject)))
               (declare (type cost cost) (ignorable cost))
-              (macrolet ((context (rhs) rhs))
-                (do-match* ,offset compound subject ,@rules)))
-            (do-variadic-slots ((arg i) ,offset subject)
+              (macrolet ((context (rhs)
+                           `(maybe-compute-weights ,rhs compute-analyses compute-weights beta-constant)))
+                (do-match* compound subject ,@rules)))
+            (do-variadic-slots ((arg i) %offset% subject)
               (unless (rose-node-p arg)
                 (let ((cost (get-analysis-data ,proxy-cost arg)))
                   (declare (type cost cost) (ignorable cost))
                   (macrolet ((context (rhs)
-                               `(%finalize-node (node-replace-arg subject i ,rhs ,',offset))))
-                    (do-match* ,offset constant arg ,@rules)))))
-            subject)))
-
-      get-cost
-      (lambda (node)
-        (declare (optimize speed (safety 0)))
-        (macrolet (,@macrolets)
-          ,(expand-analysis-access offset cost analyses-alist 'node nil))))))
+                               `(node-replace-arg subject i ,rhs compute-analyses
+                                                  compute-weights beta-constant %offset%)))
+                    (do-match* constant arg ,@rules)))))
+            subject))))))
 
 (defun get-rules-resolve-symbols (name)
   (mapcan (lambda (rule)
@@ -453,12 +441,10 @@ MAX-RESTART=64."
 
 (defparameter *compiled-rule-sets* (make-hash-table :test 'equal))
 
-(defmacro precompile-stochastic-rule-set (name cost &key (proxy-cost cost) analyses
-                                          &environment env)
+(defmacro precompile-stochastic-rule-set (name cost &key (proxy-cost cost) analyses)
   "Compile rule set NAME at compile time for STOCHASTIC-SEARCH with the same COST,
 PROXY-COST and ANALYSES (unevaluated)."
   (let ((rules (get-rules-resolve-symbols name))
-        (user-decls (get-user-decls env))
         (analyses-alist (analyses-alist cost proxy-cost analyses)))
     `(let ((rules ',rules)
            (analyses-alist ',analyses-alist))
@@ -466,19 +452,19 @@ PROXY-COST and ANALYSES (unevaluated)."
          (warn "Rule set ~S changed between compile and load time" ',name))
        (unless (equal analyses-alist (analyses-alist ',cost ',proxy-cost ',analyses))
          (warn "Analysis definitions for ~S changed between compile and load time" ',analyses))
-       (setf (gethash (list rules ',cost ',proxy-cost analyses-alist ',user-decls)
+       (setf (gethash (list rules ',cost ',proxy-cost analyses-alist)
                       *compiled-rule-sets*)
              (list ,@(collecting
-                       (doplist (key lambda (compute-rule-set-lambda
-                                             rules cost proxy-cost analyses-alist user-decls))
+                       (doplist ( key lambda
+                                  (append (compute-analyses-lambda cost analyses-alist)
+                                          (compute-rule-set-lambda rules proxy-cost analyses-alist)))
                          (collect `',key)
                          (collect lambda))))))))
 
 (defun compiled-rule-set (name cost proxy-cost analyses-alist)
   (let ((rules (get-rules-resolve-symbols name))
-        (user-decls (get-user-decls nil))
         (analyses (remove proxy-cost (remove cost (mapcar #'car analyses-alist)))))
-    (ensure-gethash (list rules cost proxy-cost analyses-alist user-decls)
+    (ensure-gethash (list rules cost proxy-cost analyses-alist)
                     *compiled-rule-sets*
                     (collecting
                       (warn 'runtime-compile-warning
@@ -488,7 +474,8 @@ PROXY-COST and ANALYSES (unevaluated)."
                                         `((:proxy-cost ,proxy-cost)))
                                     ,@(when analyses
                                         `((:analyses ,analyses)))))
-                      (doplist (key lambda (compute-rule-set-lambda
-                                            rules cost proxy-cost analyses-alist user-decls))
+                      (doplist ( key lambda
+                                 (append (compute-analyses-lambda cost analyses-alist)
+                                         (compute-rule-set-lambda rules proxy-cost analyses-alist)))
                         (collect key)
                         (collect (compile nil lambda)))))))

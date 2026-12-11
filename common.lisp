@@ -14,7 +14,11 @@
 Equivalent to (DEFRW* NAME RULE), See DEFRW* for rule format."
   `(defrw* ,name ,rule))
 
-(defmacro defrw* (name &body rules)
+(defun get-user-decls (env &optional (policies '(speed safety)))
+  `((optimize ,@(remove-if-not (lambda (policy) (member (car policy) policies))
+                               (cl-environments:declaration-information 'optimize env)))))
+
+(defmacro defrw* (name &body rules &environment env)
   "Define ruleset NAME consisting of RULES.
 
 Each RULE can be either:
@@ -30,15 +34,19 @@ Each RULE can be either:
 
 The rule (lhs rhs :guard condition) is equivalent to the :EVAL rule
 \(lhs :eval (when condition (yield-rewrite rhs)))."
-  (labels ((canonicalize (rule)
-             (cond ((symbolp rule) rule)
-                   ((eql (cadr rule) :eval)
-                    (cons (car rule) (cddr rule)))
-                   (t
-                    (destructuring-bind (rhs &key (guard t)) (rest rule)
+  (let ((user-decls (get-user-decls env)))
+    (labels ((canonicalize (rule)
+               (cond ((symbolp rule) rule)
+                     ((eql (cadr rule) :eval)
                       `(,(car rule)
-                        (when ,guard (yield-rewrite ,rhs))))))))
-    `(eval-always (setf (get ',name 'rules) ',(mapcar #'canonicalize rules)))))
+                        (declare ,@user-decls)
+                        (locally ,@(cddr rule))))
+                     (t
+                      (destructuring-bind (rhs &key (guard t)) (rest rule)
+                        `(,(car rule)
+                          (declare ,@user-decls)
+                          (when ,guard (yield-rewrite ,rhs))))))))
+      `(eval-always (setf (get ',name 'rules) ',(mapcar #'canonicalize rules))))))
 
 (defmacro yield-rewrite (rhs)
   "Inside :EVAL rules, yield a candidate rewrite with RHS as template."
@@ -53,7 +61,7 @@ Backends should `macrolet' bind this placeholder inside `defrw', `defrw*' and `d
   (error "Analysis accessor ~S can only be used inside `defrw', `defrw*' or `define-analysis'."
          name))
 
-(defmacro define-analysis ((name &key merge bottom (type t)) &body clauses)
+(defmacro define-analysis ((name &key merge bottom (type t)) &body clauses &environment env)
   "Define analysis NAME and a macro NAME that takes a single term argument and
 returns its NAME analysis value. The macro can only be used inside `defrw',
 `defrw*' or `define-analysis'.
@@ -65,17 +73,21 @@ Each CLAUSE should be of form (PAT BODY...). BODY should evaluates to the
 analysis value for the term matching PAT. It's tolerated for such value to be
 not of TYPE, as long as merging it with a value of TYPE produces a result of
 TYPE."
-  `(progn
-     (defmacro ,name (term)
-       ,(format nil "Return ~A analysis value for TERM.
+  (let ((user-decls (get-user-decls env)))
+    `(progn
+       (defmacro ,name (term)
+         ,(format nil "Return ~A analysis value for TERM.
 
 Can only be used inside `defrw', `defrw*' or `define-analysis'."
-                name)
-       `(get-analysis-data ,',name ,term))
-     (eval-always
-       (setf (get ',name 'analysis)
-             (list #+nil :merge #+nil ,merge :merge-form ',merge :bottom ,bottom :type ',type
-                   :clauses '(,@clauses))))))
+                  name)
+         `(get-analysis-data ,',name ,term))
+       (eval-always
+         (setf (get ',name 'analysis)
+               (list #+nil :merge #+nil ,merge :merge-form ',merge :bottom ,bottom :type ',type
+                     :clauses '(,@(mapcar (lambda (c) `(,(car c)
+                                                        (declare ,@user-decls)
+                                                        (locally ,@(cdr c))))
+                                   clauses))))))))
 
 (define-condition runtime-compile-warning (warning)
   ((form :initarg :form))

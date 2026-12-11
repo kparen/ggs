@@ -39,7 +39,7 @@ ARGS...)). (TERM ?VAR) normalizes to bare ?VAR (no longer a term form)."
 (defun expand-to-term-form-p (form env)
   (term-form-p (resolve-term-form form env)))
 
-(defmacro do-match* (offset category subject &body clauses &environment env)
+(defmacro do-match* (category subject &body clauses &environment env)
   "Match SUBJECT against CLAUSES, each of the form (PAT BODY...).
 
 At runtime, SUBJECT should be either an unboxed constant or a variadic structure
@@ -50,9 +50,8 @@ CATEGORY can be one of T, CONSTANT, COMPOUND. If CATEGORY is CONSTANT, SUBJECT
 is assumed to be an unboxed constant at runtime; similarly for COMPOUND. If
 CATEGORY is T, assume either of the two cases may happen.
 
-OFFSET should be a literal constant number that locates argument slots in
-SUBJECT. `do-match*' binds a symbol macro `%offset%' to this number to save us
-from passing it around between macros."
+`%offset%' should expand to a literal constant number as a symbol macro, that
+locates argument slots in SUBJECT."
   (bind ((subject (resolve-term-form subject env))
          ;; Rename any variables in SUBJECT to avoid variable capture
          ((:values bindings subject)
@@ -66,34 +65,32 @@ from passing it around between macros."
                 (values `((,var ,subject)) var)))))
     `(let ,bindings
        (declare (ignorable ,@(mapcar #'car bindings)))
-       (symbol-macrolet ((%offset% ,offset))
-         (%do-match* ,category (,subject)
-           ,@(mapcar (lambda (clause)
-                       (bind (((pat . body) clause))
-                         (multiple-value-list
-                          (decompose-consistency-check pat body))))
-                     clauses))))))
+       (%do-match* ,category (,subject)
+         ,@(mapcar (lambda (clause)
+                     (bind (((pat . body) clause))
+                       (multiple-value-list
+                        (decompose-consistency-check pat body))))
+                   clauses)))))
 
-(defun decompose-consistency-check (pat body)
+(defun decompose-consistency-check (pat body &aux vars checks)
   "For a `do-match*' clause like (PAT BODY...), rename all non-linear variables
 in PAT to distinct linear ones, and wrap BODY with variable consistency checks.
 Return the renamed pattern and wrapped BODY (a single form)."
-  (let (vars checks)
-    (labels ((process-var (var)
-               (cond ((member var vars)
-                      (lret ((new-var (gensym-1 var)))
-                        (push `(,(if (seq-var-p var) 'seq-equal 'node-equal)
-                                ,var ,new-var %offset%)
-                              checks)))
-                     (t (push var vars)
-                        var)))
-             (process (pat)
-               (cond ((consp pat)
-                      (cons (if (var-p (car pat)) (process-var (car pat)) (car pat))
-                            (mapcar #'process (cdr pat))))
-                     ((var-p pat) (process-var pat))
-                     (t pat))))
-      (values (process pat) `(when (and ,@checks) ,@body)))))
+  (labels ((process-var (var)
+             (cond ((member var vars)
+                    (lret ((new-var (gensym-1 var)))
+                      (push `(,(if (seq-var-p var) 'seq-equal 'node-equal)
+                              ,var ,new-var %offset%)
+                            checks)))
+                   (t (push var vars)
+                      var)))
+           (process (pat)
+             (cond ((consp pat)
+                    (cons (if (var-p (car pat)) (process-var (car pat)) (car pat))
+                          (mapcar #'process (cdr pat))))
+                   ((var-p pat) (process-var pat))
+                   (t pat))))
+    (values (process pat) `(when (and ,@checks) ,@body))))
 
 (defun fsym-arity-info (pat)
   (if (consp pat)

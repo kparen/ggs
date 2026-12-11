@@ -10,7 +10,7 @@
                      (slot-value c 'name)
                      (slot-value c 'rule)))))
 
-(defun compute-rule-lambda (name rule user-decls)
+(defun compute-rule-lambda (name rule)
   `(lambda (&key match-limit)
      (declare (optimize speed (safety 0)))
      (macrolet ((get-analysis-data (name enode)
@@ -27,28 +27,26 @@
        (do-match-all (top-node ,(car rule))
          (macrolet ((yield-rewrite (rhs)
                       `(enode-merge top-node ,(expand-template rhs))))
-           (locally (declare ,@user-decls) ,@(cdr rule)))))))
+           ,@(cdr rule))))))
 
 (defparameter *compiled-rules* (make-hash-table :test 'equal))
 
-(defmacro precompile-eqsat-rule-set (name &environment env)
-  (let ((rules (get-rules name))
-        (user-decls (get-user-decls env)))
+(defmacro precompile-eqsat-rule-set (name)
+  (let ((rules (get-rules name)))
     `(let ((rules (get-rules ',name)))
        (unless (equal rules ',rules)
          (warn "Rule set ~A changed between compile and load time" ',name))
        ,@(mapcar (lambda (rule)
                    (if (symbolp rule)
                        `(precompile-eqsat-rule-set ,rule)
-                       `(setf (gethash '(,name ,rule ,user-decls) *compiled-rules*)
-                              ,(compute-rule-lambda name rule user-decls))))
+                       `(setf (gethash '(,name ,rule) *compiled-rules*)
+                              ,(compute-rule-lambda name rule))))
                  rules)
        ',name)))
 
 (defun compiled-rules (name)
   "Return an ALIST of ((LAMBDA INCLUDED-FROM...) ...)."
-  (bind ((user-decls (get-user-decls nil))
-         (warned nil)
+  (bind ((warned nil)
          ((:labels process (rule-set))
           (mapcar (rcurry #'append (list rule-set))
                   (mappend
@@ -56,13 +54,13 @@
                      (if (symbolp rule)
                          (process rule)
                          `((,(ensure-gethash
-                              (list rule-set rule user-decls) *compiled-rules*
+                              (list rule-set rule) *compiled-rules*
                               (progn
                                 (unless warned
                                   (warn 'runtime-compile-warning
                                         :form `(precompile-eqsat-rule-set ,name))
                                   (setq warned t))
-                                (compile nil (compute-rule-lambda rule-set rule user-decls))))))))
+                                (compile nil (compute-rule-lambda rule-set rule))))))))
                    (get-rules rule-set)))))
     (process name)))
 

@@ -3,7 +3,7 @@
   (:import-from #:serapeum #:with-collector #:string-prefix-p #:eval-always #:->
                 #:partition #:lret #:partition-declarations)
   (:import-from #:metabang-bind #:bind)
-  (:import-from #:ggs/common #:get-analysis-data)
+  (:import-from #:ggs/common #:get-analysis-data #:get-user-decls)
   (:export #:define-variadic-structure
            #:do-variadic-slots #:n-variadic-slots #:map-variadic-slots
            #:get-variadic-slot #:variadic-slots-between #:variadic-slot-from-end
@@ -114,12 +114,13 @@ as ARGS into non-consing code. Cannot be used together with N-ARGS."
        (define-compiler-macro ,make
            (&whole form &key ,@(mapcar (lambda (slot) `(,(car slot) ',(cadr slot)))
                                        ordinary-slots)
-                          (offset ,offset-const) (n-args nil n-args-p) (args nil args-p))
+                          (offset ,offset-const) (n-args nil n-args-p) (args nil args-p)
+                          &environment env)
          (declare (ignore n-args))
          (when (and n-args-p args-p)
            (error "Can't specify both :N-ARGS and :ARGS."))
          (if args-p
-             (expand-make args (list ,@(mapcar #'car ordinary-slots)) offset)
+             (expand-make args (list ,@(mapcar #'car ordinary-slots)) (macroexpand offset env))
              form))
        (defmacro ,do-args ((,arg-var ,name-var &optional result) &body body)
          `(do-variadic-slots (,,arg-var ,',offset-const ,,name-var ,result) ,@body))
@@ -259,10 +260,6 @@ everything else and bind ?VAR."
   (lret ((analysis (get name 'ggs/common::analysis '%unbound)))
     (when (eql analysis '%unbound)
       (error "Undefined analysis ~A" name))))
-
-(defun get-user-decls (env &optional (policies '(speed safety)))
-  `((optimize ,@(remove-if-not (lambda (policy) (member (car policy) policies))
-                               (cl-environments:declaration-information 'optimize env)))))
 
 (defun alist-like-get (key-or-keys alist-like &optional default)
   "If KEY-OR-KEYS is a list, earlier key takes precedence (like an inheritance
