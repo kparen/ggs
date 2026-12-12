@@ -99,40 +99,39 @@ Return the renamed pattern and wrapped BODY (a single form)."
 
 (defmacro %do-match* (category subject-list &body pat-mat)
   "Assume patterns are linear, do simultaneous match against SUBJECT-LIST."
+  (labels ((expand (category subject-list pat-mat)
+             "Return a list of forms, any non-1 weight of whom are stored in WEIGHTS."
+             (cond ((null pat-mat) (return-from expand nil))
+                   ((null subject-list)
+                    (return-from expand (mapcar #'serapeum:only-elt pat-mat)))
+                   ((not (or (eq category t) (= (length subject-list) 1)))
+                    (error "CATEGORY only make sense for single subject.")))
 
-  (cond ((null pat-mat)
-         (return-from %do-match* nil))
-        ((null subject-list)
-         (return-from %do-match*
-           `(progn ,@(mapcar #'serapeum:only-elt pat-mat))))
-        ((not (or (eq category t) (= (length subject-list) 1)))
-         (error "CATEGORY only make sense for single subject.")))
-
-  (bind (((:values subject-list pat-mat) (select-pat-column subject-list pat-mat))
-         ((subject . rest) subject-list)
-         ((:values bind-rows constructor-rows) (partition #'var-p pat-mat :key #'car)))
-    `(progn
-       ,(when bind-rows
-          `(%do-match* t ,rest
-             ,@(mapcar (lambda (pat-row)
-                         `(,@(butlast (cdr pat-row))
-                           (symbol-macrolet ((,(car pat-row) ,subject))
-                             ,(lastcar pat-row))))
-                       bind-rows)))
-       (%do-match-1 ,category ,subject
-         ,@(mapcar
-           (lambda (rows)
-             (bind (((fsym . arg-pats) (ensure-list (caar rows)))
-                    (arg-vars (mapcar (lambda (pat)
-                                        (gensym (if (seq-var-p pat) "??ARGS" "?ARG")))
-                                      arg-pats)))
-               `((,fsym ,@arg-vars)
-                 (%do-match* t ,(append arg-vars rest)
-                   ,@(mapcar (lambda (row)
-                               (append (cdr (ensure-list (car row))) (cdr row)))
-                             rows)))))
-           (assort constructor-rows :key (compose #'fsym-arity-info #'car)
-                                    :test #'equal))))))
+             (bind (((:values subject-list pat-mat) (select-pat-column subject-list pat-mat))
+                    ((subject . rest) subject-list)
+                    ((:values bind-rows constructor-rows) (partition #'var-p pat-mat :key #'car)))
+               `(,@(when bind-rows
+                     (expand t rest (mapcar (lambda (pat-row)
+                                              `(,@(butlast (cdr pat-row))
+                                                (symbol-macrolet ((,(car pat-row) ,subject))
+                                                  ,(lastcar pat-row))))
+                                            bind-rows)))
+                 ,@(when constructor-rows
+                     `((%do-match-1 ,category ,subject
+                         ,@(mapcar
+                            (lambda (rows)
+                              (bind (((fsym . arg-pats) (ensure-list (caar rows)))
+                                     (arg-vars (mapcar (lambda (pat)
+                                                         (gensym (if (seq-var-p pat) "??ARGS" "?ARG")))
+                                                       arg-pats)))
+                                `((,fsym ,@arg-vars)
+                                  ,@(expand t (append arg-vars rest)
+                                            (mapcar (lambda (row)
+                                                      (append (cdr (ensure-list (car row))) (cdr row)))
+                                                    rows)))))
+                            (assort constructor-rows :key (compose #'fsym-arity-info #'car)
+                                                     :test #'equal)))))))))
+    `(progn ,@(expand category subject-list pat-mat))))
 
 (defun select-pat-column (subject-list pat-mat)
   "Pattern column selection heuristics."
