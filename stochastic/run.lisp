@@ -465,13 +465,12 @@ MAX-RESTART=64."
 PROXY-COST and ANALYSES (unevaluated)."
   (let ((rules (get-rules-resolve-symbols name))
         (analyses-alist (analyses-alist cost proxy-cost analyses)))
-    `(let ((rules ',rules)
-           (analyses-alist ',analyses-alist))
-       (unless (equal rules (get-rules-resolve-symbols ',name))
+    `(progn
+       (unless (equal ',rules (get-rules-resolve-symbols ',name))
          (warn "Rule set ~S changed between compile and load time" ',name))
-       (unless (equal analyses-alist (analyses-alist ',cost ',proxy-cost ',analyses))
+       (unless (equal ',analyses-alist (analyses-alist ',cost ',proxy-cost ',analyses))
          (warn "Analysis definitions for ~S changed between compile and load time" ',analyses))
-       (setf (gethash (list rules ',cost ',proxy-cost analyses-alist)
+       (setf (gethash '(,rules ,cost ,proxy-cost ,analyses-alist)
                       *compiled-rule-sets*)
              (list ,@(collecting
                        (doplist ( key lambda

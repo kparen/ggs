@@ -33,8 +33,8 @@
 
 (defmacro precompile-eqsat-rule-set (name)
   (let ((rules (get-rules name)))
-    `(let ((rules (get-rules ',name)))
-       (unless (equal rules ',rules)
+    `(progn
+       (unless (equal (get-rules ',name) ',rules)
          (warn "Rule set ~A changed between compile and load time" ',name))
        ,@(mapcar (lambda (rule)
                    (if (symbolp rule)
