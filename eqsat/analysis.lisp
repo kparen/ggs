@@ -8,20 +8,22 @@
          (bind ((body (cdr clause))
                 ((fsym-1 . args) (ensure-list (car clause))))
            (assert (eql fsym-1 fsym))
-           (labels ((process (args i)
-                      (if args
-                          (if (var-p (car args))
-                              `(let ((,(car args) (enode-arg ,i top-enode)))
-                                 (declare (ignorable ,(car args)))
-                                 ,(process (cdr args) (1+ i)))
-                              `(let ((arg-enode (enode-arg ,i top-enode)))
-                                 (declare (ignorable arg-enode))
-                                 ,(expand-match
-                                   (list 'arg-enode) (parse-pattern (car args) 'arg-enode)
-                                   (process (cdr args) (1+ i)))))
-                          `(setf result (funcall ,merge result (locally ,@body))))))
-             `(when (= (enode-n-args top-enode) ,(length args))
-                ,(process args 0)))))
+           (let ((n-args (length args))
+                 (seq-var-pos (seq-var-pos args)))
+             (labels ((process (remaining-args i)
+                        (if remaining-args
+                            `(do-match ,(case (if seq-var-pos (signum (- i seq-var-pos)) -1)
+                                           (-1 `(enode-arg ,i top-enode))
+                                           (0 `(variadic-slots-between
+                                                ,i ,(- n-args i 1) +enode-args-offset+ top-enode))
+                                           (1 `(variadic-slot-from-end ,(- n-args i 1) top-enode)))
+                                 ,(car remaining-args)
+                               ,(process (cdr remaining-args) (1+ i)))
+                            `(setf result (funcall ,merge result (locally ,@body))))))
+               `(when ,(if seq-var-pos
+                           `(>= (enode-n-args top-enode) ,(1- n-args))
+                           `(= (enode-n-args top-enode) ,n-args))
+                  ,(process args 0))))))
        clauses)))
 
 (defun compute-make-lambda (merge bottom type clauses)
