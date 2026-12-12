@@ -59,6 +59,7 @@
   :depends-on (:ggs/stochastic
                :fiveam)
   :components ((:file "search")
+               (:file "dismember")
                (:file "analysis")
                (:file "redefinition"))
   :perform (test-op (o c) (symbol-call :fiveam '#:run! :ggs/stochastic)))
