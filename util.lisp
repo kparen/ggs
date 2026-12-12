@@ -314,7 +314,7 @@ errors on cycle."
   #+ecl (ext:trap-fpe 'last nil)        ; enabled traps only, as bits
   #+mezzano (mezzano.runtime::get-fpu-mode)
   #-(or sbcl abcl cmucl ccl ecl mezzano)
-  (warn "GET-FLOATING-POINT-MODES not implemented for ~A, ask upstream about it"
+  (warn "GET-FLOATING-POINT-MODES not implemented for ~A, ask GGS upstream about it"
         (lisp-implementation-type)))
 
 (defun set-floating-point-modes (modes)

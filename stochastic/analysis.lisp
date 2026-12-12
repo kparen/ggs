@@ -6,11 +6,13 @@
   (bind (((:plist merge-form bottom type clauses) analysis))
     `(let ((result ',bottom))
        (declare (type ,type result))
-       (do-match* ,category ,subject
-         ,@(mapcar (lambda (clause)
-                     `(,(car clause)
-                       (setf result (funcall ,merge-form result (locally ,@(cdr clause))))))
-                   clauses))
+       ;; `with-cut-here' around rule bodies does not know RESULT, so don't cut
+       (symbol-macrolet ((%cut-limit% nil))
+         (do-match* ,category ,subject
+           ,@(mapcar (lambda (clause)
+                       `(,(car clause)
+                         (setf result (funcall ,merge-form result (locally ,@(cdr clause))))))
+                     clauses)))
        result)))
 
 (defun expand-analysis-access (name analyses-alist subject env)

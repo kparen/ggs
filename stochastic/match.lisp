@@ -97,7 +97,7 @@ Return the renamed pattern and wrapped BODY (a single form)."
       (list (car pat) (1- (length pat)) (seq-var-pos (cdr pat)))
       (list pat 0 nil)))
 
-(defmacro %do-match* (category subject-list &body pat-mat)
+(defmacro %do-match* (category subject-list &body pat-mat &environment env)
   "Assume patterns are linear, do simultaneous match against SUBJECT-LIST."
   (labels ((expand (category subject-list pat-mat)
              "Return a list of forms, any non-1 weight of whom are stored in WEIGHTS."
@@ -131,7 +131,12 @@ Return the renamed pattern and wrapped BODY (a single form)."
                                                     rows)))))
                             (assort constructor-rows :key (compose #'fsym-arity-info #'car)
                                                      :test #'equal)))))))))
-    `(progn ,@(expand category subject-list pat-mat))))
+    (let ((form `(progn ,@(expand category subject-list pat-mat)))
+          (cut-limit (macroexpand-1 '%cut-limit% env)))
+      ;; don't cut partially static subject (TERM ...)
+      (if (and cut-limit (every #'symbolp subject-list))
+          (dismember form cut-limit subject-list)
+          form))))
 
 (defun select-pat-column (subject-list pat-mat)
   "Pattern column selection heuristics."

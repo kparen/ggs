@@ -40,12 +40,14 @@
                :serapeum
                :trivia
                :ggs/common
+               :cl-environments
                :lp-hash-table
                :metabang-bind
                :float-features
                :bordeaux-threads)
   :components ((:file "package")
                (:file "node")
+               (:file "dismember")
                (:file "match")
                (:file "analysis")
                (:file "run"))

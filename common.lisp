@@ -1,6 +1,7 @@
 (uiop:define-package :ggs/common
     (:use #:cl)
   (:import-from #:serapeum #:eval-always)
+  (:import-from #:cl-environments.cltl2 #:declaration-information)
   (:export #:defrw #:defrw* #:yield-rewrite
            #:define-analysis #:make-or-test #:or-eql #:or-equal
            #:+inf-cost+ #:cost
@@ -16,7 +17,7 @@ Equivalent to (DEFRW* NAME RULE), See DEFRW* for rule format."
 
 (defun get-user-decls (env &optional (policies '(speed safety)))
   `((optimize ,@(remove-if-not (lambda (policy) (member (car policy) policies))
-                               (cl-environments:declaration-information 'optimize env)))))
+                               (declaration-information 'optimize env)))))
 
 (defmacro defrw* (name &body rules &environment env)
   "Define ruleset NAME consisting of RULES.

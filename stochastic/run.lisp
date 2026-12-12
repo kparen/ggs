@@ -323,6 +323,10 @@ MAX-RESTART=64."
   (check-cost-analysis proxy-cost analyses-alist)
 
   ;; FIXME: skip trailing constant loop if constant-matcher can never match
+
+  ;; FIXME: right now trailing constant loops and analyses don't use
+  ;; `with-cut-here'. Doing so is somewhat hairy because constant loops
+  ;; additionally bind I and analyses additionally bind RESULT.
   `(compute-weights
     (lambda (subject compute-analyses beta-constant)
       "Fill in rose node data of SUBJECT and any children."
@@ -354,7 +358,10 @@ MAX-RESTART=64."
 
                      (let ((cost (get-analysis-data ,proxy-cost subject)))
                        (declare (type cost cost) (ignorable cost))
-                       (do-match* compound subject ,@rules))
+                       (with-cut-here (:variables (subject cost compute-analyses beta-constant)
+                                       :macros (yield-rewrite compute-analyses get-analysis-data term)
+                                       :symbol-macros (%offset%))
+                         (do-match* compound subject ,@rules)))
 
                      (do-variadic-slots (arg %offset% subject)
                        (unless (rose-node-p arg)
@@ -379,10 +386,16 @@ MAX-RESTART=64."
                         (when (minusp n-rewrites)
                           (setq *last-fired-ruleset* %current-ruleset%)
                           (return-from sample (context (term ,rhs))))))
-                   (compute-analyses (node) `(funcall compute-analyses ,node)))
+                   (compute-analyses (node) `(funcall compute-analyses ,node))
+                   (context (rhs)
+                     `(maybe-compute-weights ,rhs compute-analyses compute-weights beta-constant)))
           (block sample
-            (macrolet ((context (rhs)
-                         `(maybe-compute-weights ,rhs compute-analyses compute-weights beta-constant)))
+            (with-cut-here (:variables (subject n-rewrites compute-analyses compute-weights
+                                                beta-constant)
+                            :macros (yield-rewrite context compute-analyses get-analysis-data term)
+                            :symbol-macros (%offset%)
+                            :state (n-rewrites)
+                            :exit sample)
               (do-match* compound subject ,@rules))
             (do-variadic-slots ((arg i) %offset% subject)
               (unless (rose-node-p arg)
@@ -411,12 +424,18 @@ MAX-RESTART=64."
                         (when (minusp weight)
                           (setq *last-fired-ruleset* %current-ruleset%)
                           (return-from sample (context (term ,rhs))))))
-                   (compute-analyses (node) `(funcall compute-analyses ,node)))
+                   (compute-analyses (node) `(funcall compute-analyses ,node))
+                   (context (rhs)
+                     `(maybe-compute-weights ,rhs compute-analyses compute-weights beta-constant)))
           (block sample
             (let ((cost (get-analysis-data ,proxy-cost subject)))
               (declare (type cost cost) (ignorable cost))
-              (macrolet ((context (rhs)
-                           `(maybe-compute-weights ,rhs compute-analyses compute-weights beta-constant)))
+              (with-cut-here (:variables (subject weight cost compute-analyses compute-weights
+                                                  beta-constant)
+                              :macros (yield-rewrite context compute-analyses get-analysis-data term)
+                              :symbol-macros (%offset%)
+                              :state (weight)
+                              :exit sample)
                 (do-match* compound subject ,@rules)))
             (do-variadic-slots ((arg i) %offset% subject)
               (unless (rose-node-p arg)
