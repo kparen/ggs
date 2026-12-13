@@ -109,6 +109,7 @@ TOP-NODE-VAR bound to the enode matching PAT."
            ,@body))
       (expand-match nil (parse-pattern pat top-node-var)
                     `(locally ,@body))))
+
 (defmacro do-match (subject pat &body body)
   (if (var-p pat)
       `(let ((,pat ,subject)) ,@body)

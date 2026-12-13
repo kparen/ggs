@@ -136,7 +136,7 @@ SCOPE is the variables bound around FORM."
                      ;; immediate children and CUT-LIMIT = 32
                      (when-let (size (find-if (rcurry #'<= (floor cut-limit 8))
                                               (mapcar #'car subweights)))
-                       (warn "generated small tiles with size ~a, ~
+                       (simple-style-warning "generated small tiles with size ~a, ~
 ask GGS upstream to consider your workload" size))
                      (list weight
                            (funcall rebuilder
