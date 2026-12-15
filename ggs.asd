@@ -30,7 +30,8 @@
                (:file "match")
                (:file "analysis")
                (:file "run")
-               (:file "extract"))
+               (:file "extract")
+               (:file "prune"))
   :in-order-to ((test-op (test-op "ggs/eqsat/tests"))))
 
 (asdf:defsystem #:ggs/stochastic
@@ -73,7 +74,8 @@
   :components ((:file "simple")
                (:file "math")
                (:file "matmul")
-               (:file "redefinition"))
+               (:file "redefinition")
+               (:file "prune"))
   :perform (test-op (o c) (symbol-call :fiveam '#:run! :ggs/eqsat)))
 
 (asdf:defsystem #:ggs/eqsat/benchmark
