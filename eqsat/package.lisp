@@ -10,7 +10,8 @@
            #:*egraph* #:enode-find #:enode-merge #:egraph-rebuild #:check-egraph
            #:egraph-n-enodes #:egraph-n-eclasses #:enode-analysis-data
            #:precompile-eqsat-rule-set #:term-enode #:run-rewrites #:make-backoff-state
-           #:build-term #:greedy-select #:greedy-extract #:lp-select #:lp-extract))
+           #:build-term #:greedy-select #:greedy-extract #:lp-select #:lp-extract
+           #:egraph-gc #:egraph-prune))
 
 (serapeum:eval-always
   (trivial-package-local-nicknames:add-package-local-nickname
