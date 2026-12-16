@@ -34,11 +34,13 @@ Iteration 0/16 found 2 (- X)
 (:N-ACCEPTED 17 :N-RESTART 1)   ; finally additional information
 #+END_SRC
 
-Or with equality saturation (=:initial-match-limit= enables the backoff scheduler):
+Or with equality saturation (with backoff scheduler):
 #+BEGIN_SRC
 GGS-USER> (let* ((*egraph* (make-egraph :analyses '(ast-size)))
                  (input (term-enode '(+ (+ (- x) (+ y (- x))) (+ (- y) x)))))
-            (run-rewrites 'cancel :max-time 1 :initial-match-limit 1000 :max-iter 10 :verbose t)
+            (loop with state = (make-backoff-state :initial-match-limit 1000)
+                  repeat 10
+                  until (run-rewrites 'cancel :backoff-state state :verbose t))
             (greedy-extract input 'ast-size))
 Iteration 0: Applying rules... Rebuilding... Done. 8 enodes, 8 eclasses
 Iteration 1: Applying rules... Rebuilding... Done. 16 enodes, 10 eclasses
