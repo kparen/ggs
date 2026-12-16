@@ -289,6 +289,17 @@
     (is (eq (enode-find a) (enode-find (term-enode '(r (h 1 2))))))
     (is (eq (enode-find b) (enode-find (term-enode '(r j)))))))
 
+(defrw equal-args (wrap (?op ?x ?x)) hit)
+
+(def-test equal-args ()
+  (let* ((*egraph* (make-egraph :analyses 'ast-size))
+         (a (term-enode '(wrap (f a a))))
+         (b (term-enode '(wrap (f a b)))))
+    (egraph-rebuild)
+    (is (loop repeat 10 thereis (run-rewrites 'equal-args) do (check-egraph)))
+    (is (equal 'hit (greedy-extract a 'ast-size)))
+    (is (not (equal 'hit (greedy-extract b 'ast-size))))))
+
 ;;; Type checks
 
 (defvar *not-an-enode* 'x "Type unknown at compile time.")
