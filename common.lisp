@@ -3,6 +3,7 @@
   (:import-from #:serapeum #:eval-always)
   (:import-from #:cl-environments.cltl2 #:declaration-information)
   (:export #:defrw #:defrw* #:yield-rewrite
+           #:do-match #:do-match* #:term #:equiv
            #:define-analysis #:make-or-test #:or-eql #:or-equal
            #:+inf-cost+ #:cost
            #:runtime-compile-warning))
@@ -54,13 +55,36 @@ The rule (lhs rhs :guard condition) is equivalent to the :EVAL rule
   (declare (ignore rhs))
   (error "YIELD-REWRITE must be used in :EVAL rules in `defrw' or `defrw*'."))
 
+(defun context-error (offender)
+  (error "~A can only be used inside `defrw', `defrw*' or `define-analysis'." offender))
+
+(defmacro do-match* (subject &body clauses)
+  "Match the term SUBJECT against CLAUSES, each of the form (PAT BODY...), and
+evaluate BODY of every matching clause with the variables of PAT bound."
+  (declare (ignore subject clauses))
+  (context-error 'do-match*))
+
+(defmacro do-match (subject pat &body body)
+  "Equivalent to (DO-MATCH* SUBJECT (PAT BODY...))."
+  (declare (ignore subject pat body))
+  (context-error 'do-match))
+
+(defmacro term (tmpl)
+  "Construct a term with TMPL as template."
+  (declare (ignore tmpl))
+  (context-error 'term))
+
+(defun equiv (x y)
+  "Test if terms X and Y are known to be equivalent."
+  (declare (ignore x y))
+  (context-error 'equiv))
+
 (defmacro get-analysis-data (name term)
   "What analysis accessor NAME expands to.
 
 Backends should `macrolet' bind this placeholder inside `defrw', `defrw*' and `define-analysis'."
   (declare (ignore term))
-  (error "Analysis accessor ~S can only be used inside `defrw', `defrw*' or `define-analysis'."
-         name))
+  (context-error (format nil "Analysis accessor ~S" name)))
 
 (defmacro define-analysis ((name &key merge bottom (type t)) &body clauses &environment env)
   "Define analysis NAME and a macro NAME that takes a single term argument and

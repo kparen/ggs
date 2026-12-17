@@ -12,7 +12,7 @@
                  (seq-var-pos (seq-var-pos args)))
              (labels ((process (remaining-args i)
                         (if remaining-args
-                            `(do-match ,(case (if seq-var-pos (signum (- i seq-var-pos)) -1)
+                            `(%do-match ,(case (if seq-var-pos (signum (- i seq-var-pos)) -1)
                                            (-1 `(enode-arg ,i top-enode))
                                            (0 `(variadic-slots-between
                                                 ,i ,(- n-args i 1) +enode-args-offset+ top-enode))
@@ -30,9 +30,7 @@
   (bind (((:values var-clauses fsym-clauses) (partition #'var-p clauses :key #'car))
          (clauses-by-fsym (assort fsym-clauses :key (compose #'ensure-car #'car))))
     `(lambda (top-enode)
-       (macrolet ((get-analysis-data (name enode)
-                    `(the ,(getf (get-analysis name) :type)
-                          (enode-analysis-data ',name ,enode))))
+       (with-stubs ()
          (let ((result ,bottom))
            (declare (type ,type result))
            ,@(mapcar (lambda (clause)

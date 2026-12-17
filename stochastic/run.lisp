@@ -316,8 +316,15 @@ MAX-RESTART=64."
      (macrolet ((get-analysis-data (name term &environment env)
                   `(locally (declare #.*optimize-decl*)
                      ,(expand-analysis-access name ',analyses-alist term env)))
-                (term (tmpl) (expand-template tmpl)))
-       ,@body)))
+                (term (tmpl) (expand-template tmpl))
+                (do-match* (subject &body clauses)
+                  `(%do-match* t ,subject ,@clauses))
+                (do-match (subject pat &body body)
+                  `(%do-match* t ,subject (,pat ,@body))))
+       (flet ((equiv (x y) `(node-equal ,x ,y %offset%)))
+         (declare (inline equiv)
+                  (ignorable #'equiv))
+         ,@body))))
 
 (defun compute-rule-set-lambda (rules proxy-cost analyses-alist)
   (check-cost-analysis proxy-cost analyses-alist)
@@ -359,15 +366,15 @@ MAX-RESTART=64."
                      (let ((cost (get-analysis-data ,proxy-cost subject)))
                        (declare (type cost cost) (ignorable cost))
                        (with-cut-here (:variables (subject cost compute-analyses beta-constant)
-                                       :macros (yield-rewrite compute-analyses get-analysis-data term)
-                                       :symbol-macros (%offset%))
-                         (do-match* compound subject ,@rules)))
+                                       :macros (yield-rewrite compute-analyses)
+                                       :wrappers ((with-stubs (,analyses-alist))))
+                         (%do-match* compound subject ,@rules)))
 
                      (do-variadic-slots (arg %offset% subject)
                        (unless (rose-node-p arg)
                          (let ((cost (get-analysis-data ,proxy-cost arg)))
                            (declare (type cost cost) (ignorable cost))
-                           (do-match* constant arg ,@rules))))
+                           (%do-match* constant arg ,@rules))))
                      subject))
             (compute-weights subject)))))
 
@@ -392,17 +399,17 @@ MAX-RESTART=64."
           (block sample
             (with-cut-here (:variables (subject n-rewrites compute-analyses compute-weights
                                                 beta-constant)
-                            :macros (yield-rewrite context compute-analyses get-analysis-data term)
-                            :symbol-macros (%offset%)
+                            :macros (yield-rewrite context compute-analyses)
+                            :wrappers ((with-stubs (,analyses-alist)))
                             :state (n-rewrites)
                             :exit sample)
-              (do-match* compound subject ,@rules))
+              (%do-match* compound subject ,@rules))
             (do-variadic-slots ((arg i) %offset% subject)
               (unless (rose-node-p arg)
                 (macrolet ((context (rhs)
                              `(node-replace-arg subject i ,rhs compute-analyses
                                                 compute-weights beta-constant %offset%)))
-                  (do-match* constant arg ,@rules))))
+                  (%do-match* constant arg ,@rules))))
             subject))))
 
     sample-fin-temp
@@ -432,11 +439,11 @@ MAX-RESTART=64."
               (declare (type cost cost) (ignorable cost))
               (with-cut-here (:variables (subject weight cost compute-analyses compute-weights
                                                   beta-constant)
-                              :macros (yield-rewrite context compute-analyses get-analysis-data term)
-                              :symbol-macros (%offset%)
+                              :macros (yield-rewrite context compute-analyses)
+                              :wrappers ((with-stubs (,analyses-alist)))
                               :state (weight)
                               :exit sample)
-                (do-match* compound subject ,@rules)))
+                (%do-match* compound subject ,@rules)))
             (do-variadic-slots ((arg i) %offset% subject)
               (unless (rose-node-p arg)
                 (let ((cost (get-analysis-data ,proxy-cost arg)))
@@ -444,7 +451,7 @@ MAX-RESTART=64."
                   (macrolet ((context (rhs)
                                `(node-replace-arg subject i ,rhs compute-analyses
                                                   compute-weights beta-constant %offset%)))
-                    (do-match* constant arg ,@rules)))))
+                    (%do-match* constant arg ,@rules)))))
             subject))))))
 
 (defun get-rules-resolve-symbols (name)

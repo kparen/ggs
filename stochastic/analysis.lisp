@@ -8,7 +8,7 @@
        (declare (type ,type result))
        ;; `with-cut-here' around rule bodies does not know RESULT, so don't cut
        (symbol-macrolet ((%cut-limit% nil))
-         (do-match* ,category ,subject
+         (%do-match* ,category ,subject
            ,@(mapcar (lambda (clause)
                        `(,(car clause)
                          (setf result (funcall ,merge-form result (locally ,@(cdr clause))))))

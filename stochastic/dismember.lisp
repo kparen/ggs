@@ -5,7 +5,7 @@
 
 (define-symbol-macro %cut-limit% nil)
 
-(defmacro with-cut-here ((&rest spec &key variables macros symbol-macros state exit
+(defmacro with-cut-here ((&rest spec &key variables macros wrappers state exit
                                        (limit *cut-limit*))
                          &body body)
   "Let `do-match*' forms in BODY cut their expansion into tiles of at most LIMIT
@@ -17,13 +17,16 @@ Any local bindings that need to be reproduced in tiles must be specified here:
 
 VARIABLES: passed to tiles with their declared type.
 
-MACROS and SYMBOL-MACROS: bound again in tiles.
+MACROS: bound again in tiles.
+
+WRAPPERS: a list of additional wrapping forms, e.g.
+\((LET ((FOO 1))) (FLET ((BAR (X) X)))).
 
 STATE: a subset of VARIABLES that tiles may assign to. The new value is
 arranged to be passed outside the tiles.
 
 EXIT: a block that tiles may RETURN-FROM with a single value."
-  (declare (ignore variables macros symbol-macros state exit))
+  (declare (ignore variables macros wrappers state exit))
   (if limit
       `(symbol-macrolet ((%cut-limit% ,limit))
          (macrolet ((cut-here (vars form &environment env)
@@ -31,7 +34,7 @@ EXIT: a block that tiles may RETURN-FROM with a single value."
            ,@body))
       `(progn ,@body)))
 
-(defun expand-cut (vars form env &rest spec &key variables macros symbol-macros state exit limit)
+(defun expand-cut (vars form env &rest spec &key variables macros wrappers state exit limit)
   "The expansion of (CUT-HERE VARS FORM) in ENV, inside (WITH-CUT-HERE SPEC ...)."
   (declare (ignore limit))
   (bind (((:flet type (var))
@@ -44,9 +47,8 @@ EXIT: a block that tiles may RETURN-FROM with a single value."
                                  collect `(,name (&whole form &rest args &environment env)
                                              (declare (ignore args))
                                              (funcall ,(macro-function name env) form env)))
-                  (symbol-macrolet ,(loop for name in symbol-macros
-                                          collect `(,name ,(macroexpand-1 name env)))
-                    (with-cut-here ,spec ,form)))))
+                  ,(reduce (lambda (form wrapper) (append wrapper (list form))) wrappers
+                           :initial-value `(with-cut-here ,spec ,form)))))
     (with-gensyms (piece exit-p value)
       `(multiple-value-bind (,@new-state ,exit-p ,value)
            (funcall

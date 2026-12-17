@@ -102,3 +102,13 @@ Once an analysis with name =analysis-name= is defined, =(analysis-name term)= ca
 #+END_SRC
 
   Note that the intermediate proposed analysis values such as =(+ 1 (ast-size ?x) (ast-size ?y))= may exceed the range of =cost=, but merging with bottom =+inf-cost+= via =#'min= bring the resulting value back into the range of =cost=.
+
+* Procedural Interface
+- Macro =(do-match* subject (pattern body*)*)= ::
+  Match =subject= (an internal term representation) against each =pattern=, and for successful matches, evaluate the corresponding =body*= with the variable bindings established by =pattern=.
+
+- Macro =(do-match subject pattern body*)= :: syntactic sugar for =(do-match* subject (pattern body*))=.
+
+- Macro =(term pattern)= :: construct a term with =pattern= as template.
+
+- Function =(equiv x y)= :: test if internal term representations =x= and =y= are known to be equivalent.

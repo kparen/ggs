@@ -1,22 +1,22 @@
 ;;;; Pattern matching compiler
 ;;;
-;;; `do-match*' compiles multiple (PAT BODY...) clauses into a single decision
+;;; `%do-match*' compiles multiple (PAT BODY...) clauses into a single decision
 ;;; tree. This is used for matching LHS of all rules in a rule-set
 ;;; simultaneously.
 ;;;
-;;; Since analyses use the same pattern language as rewrite rules, `do-match*'
+;;; Since analyses use the same pattern language as rewrite rules, `%do-match*'
 ;;; is also used for compiling analyses. Moreover, we often want to compute
 ;;; analysis value (such as cost) for RHS of rewrite rules, whose overall shapes
-;;; are known at compile time. Therefore, we make `do-match*' a partial
+;;; are known at compile time. Therefore, we make `%do-match*' a partial
 ;;; evaluator that understands partially static subjects of the form (TERM
 ;;; TMPL). This enables us to generate code that compute analysis values of
 ;;; rewrite rule RHS directly without materializing them.
 ;;;
-;;; `do-match*' itself handles renaming non-linear variables in LHS patterns and
+;;; `%do-match*' itself handles renaming non-linear variables in LHS patterns and
 ;;; renaming variables in partially static subject, then outsource to
-;;; `%do-match*'. `%do-match*' decompose the matching task recursively:
+;;; `%%do-match*'. `%%do-match*' decompose the matching task recursively:
 ;;; `%do-match-1' handle one level of fsym and arity matching, remaining levels
-;;; become recursive invocation of `%do-match*'.
+;;; become recursive invocation of `%%do-match*'.
 
 (in-package :ggs/stochastic)
 
@@ -39,7 +39,7 @@ ARGS...)). (TERM ?VAR) normalizes to bare ?VAR (no longer a term form)."
 (defun expand-to-term-form-p (form env)
   (term-form-p (resolve-term-form form env)))
 
-(defmacro do-match* (category subject &body clauses &environment env)
+(defmacro %do-match* (category subject &body clauses &environment env)
   "Match SUBJECT against CLAUSES, each of the form (PAT BODY...).
 
 At runtime, SUBJECT should be either an unboxed constant or a variadic structure
@@ -65,7 +65,7 @@ locates argument slots in SUBJECT."
                 (values `((,var ,subject)) var)))))
     `(let ,bindings
        (declare (ignorable ,@(mapcar #'car bindings)))
-       (%do-match* ,category (,subject)
+       (%%do-match* ,category (,subject)
          ,@(mapcar (lambda (clause)
                      (bind (((pat . body) clause))
                        (multiple-value-list
@@ -73,7 +73,7 @@ locates argument slots in SUBJECT."
                    clauses)))))
 
 (defun decompose-consistency-check (pat body &aux vars checks)
-  "For a `do-match*' clause like (PAT BODY...), rename all non-linear variables
+  "For a `%do-match*' clause like (PAT BODY...), rename all non-linear variables
 in PAT to distinct linear ones, and wrap BODY with variable consistency checks.
 Return the renamed pattern and wrapped BODY (a single form)."
   (labels ((process-var (var)
@@ -97,7 +97,7 @@ Return the renamed pattern and wrapped BODY (a single form)."
       (list (car pat) (1- (length pat)) (seq-var-pos (cdr pat)))
       (list pat 0 nil)))
 
-(defmacro %do-match* (category subject-list &body pat-mat &environment env)
+(defmacro %%do-match* (category subject-list &body pat-mat &environment env)
   "Assume patterns are linear, do simultaneous match against SUBJECT-LIST."
   (labels ((expand (category subject-list pat-mat)
              "Return a list of forms, any non-1 weight of whom are stored in WEIGHTS."
